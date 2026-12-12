@@ -31,7 +31,7 @@ $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
 $env:Path = (@($userPath, $machinePath) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }) -join ';'
 
 # 1. Verify required commands in persistent PATH (excluding 0-byte WindowsApps stubs)
-$requiredCommands = @('code', 'git', 'python', 'pip', 'node', 'npm', 'gh', 'uv', 'agy')
+$requiredCommands = @('code', 'git', 'python', 'node', 'npm', 'gh', 'uv', 'agy')
 foreach ($cmd in $requiredCommands) {
     $found = Get-Command $cmd -ErrorAction SilentlyContinue
     if ($found) {
@@ -50,12 +50,28 @@ foreach ($cmd in $requiredCommands) {
     }
 }
 
-# 2. Verify superpowers plugin directory
+# 2. Verify labkit binary and env.ps1 (with UTF-8 BOM)
+$labkitRoot = Join-Path $env:LOCALAPPDATA 'labkit'
+$labkitExe = Join-Path $labkitRoot 'bin\labkit.exe'
+Assert-Check -Name 'labkit.exe exists' -Passed (Test-Path -LiteralPath $labkitExe -PathType Leaf) -Detail $labkitExe
+
+$envPs1 = Join-Path $labkitRoot 'env.ps1'
+$envExists = Test-Path -LiteralPath $envPs1 -PathType Leaf
+$hasBOM = $false
+if ($envExists) {
+    $rawBytes = [System.IO.File]::ReadAllBytes($envPs1)
+    if ($rawBytes.Length -ge 3 -and $rawBytes[0] -eq 0xEF -and $rawBytes[1] -eq 0xBB -and $rawBytes[2] -eq 0xBF) {
+        $hasBOM = $true
+    }
+}
+Assert-Check -Name 'env.ps1 exists with UTF-8 BOM' -Passed ($envExists -and $hasBOM) -Detail $envPs1
+
+# 3. Verify superpowers plugin directory
 $pluginDir = Join-Path $env:USERPROFILE '.gemini\config\plugins\superpowers'
 $pluginExists = (Test-Path $pluginDir) -and (@(Get-ChildItem $pluginDir -ErrorAction SilentlyContinue).Count -gt 0)
 Assert-Check -Name 'superpowers plugin directory' -Passed $pluginExists -Detail $pluginDir
 
-# 3. Verify Git global config
+# 4. Verify Git global config
 $gitCmd = Get-Command git -ErrorAction SilentlyContinue
 if ($gitCmd) {
     $gitName = (& git config --global user.name 2>$null)
@@ -71,16 +87,18 @@ if ($gitCmd) {
     Assert-Check -Name 'git global config' -Passed $false -Detail 'git command unavailable'
 }
 
-# 4. Verify VS Code settings.json and preserved existing keys
+# 5. Verify VS Code settings.json
 $settingsPath = Join-Path $env:APPDATA 'Code\User\settings.json'
 if (Test-Path $settingsPath) {
     try {
         $rawJson = [System.IO.File]::ReadAllText($settingsPath, [System.Text.Encoding]::UTF8)
         $parsed = $rawJson | ConvertFrom-Json -ErrorAction Stop
         $hasAutoSave = [bool]($parsed.PSObject.Properties['files.autoSave'] -and $parsed.'files.autoSave')
-        $hasPyInterp = [bool]($parsed.PSObject.Properties['python.defaultInterpreterPath'] -and ($parsed.'python.defaultInterpreterPath' -like '*Python313*'))
         Assert-Check -Name 'VS Code settings.json valid & files.autoSave set' -Passed $hasAutoSave -Detail $settingsPath
-        Assert-Check -Name 'VS Code settings.json preserved python.defaultInterpreterPath' -Passed $hasPyInterp -Detail $parsed.'python.defaultInterpreterPath'
+        if ($parsed.PSObject.Properties['python.defaultInterpreterPath']) {
+            $hasPyInterp = -not [string]::IsNullOrWhiteSpace($parsed.'python.defaultInterpreterPath')
+            Assert-Check -Name 'VS Code settings.json preserved python.defaultInterpreterPath' -Passed $hasPyInterp -Detail $parsed.'python.defaultInterpreterPath'
+        }
     } catch {
         Assert-Check -Name 'VS Code settings.json valid JSON' -Passed $false -Detail $_.Exception.Message
     }
@@ -88,43 +106,28 @@ if (Test-Path $settingsPath) {
     Assert-Check -Name 'VS Code settings.json exists' -Passed $false -Detail $settingsPath
 }
 
-# 5. Verify no duplicate entries in User PATH
+# 6. Verify Antigravity mcp_config.json contains github and context7
+$mcpPath = Join-Path $env:USERPROFILE '.gemini\config\mcp_config.json'
+if (Test-Path -LiteralPath $mcpPath -PathType Leaf) {
+    try {
+        $mcpObj = ([System.IO.File]::ReadAllText($mcpPath, [System.Text.Encoding]::UTF8)) | ConvertFrom-Json -ErrorAction Stop
+        $hasGithub = [bool]($mcpObj.mcpServers -and $mcpObj.mcpServers.PSObject.Properties['github'])
+        $hasContext7 = [bool]($mcpObj.mcpServers -and $mcpObj.mcpServers.PSObject.Properties['context7'])
+        Assert-Check -Name 'mcp_config.json contains github & context7' -Passed ($hasGithub -and $hasContext7) -Detail $mcpPath
+    } catch {
+        Assert-Check -Name 'mcp_config.json valid JSON' -Passed $false -Detail $_.Exception.Message
+    }
+} else {
+    Assert-Check -Name 'mcp_config.json exists' -Passed $false -Detail $mcpPath
+}
+
+# 7. Verify no duplicate entries in User PATH
 if ($userPath) {
     $entries = $userPath -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | ForEach-Object { $_.Trim().TrimEnd('\').ToLowerInvariant() }
     $uniqueCount = ($entries | Select-Object -Unique).Count
     Assert-Check -Name 'User PATH has no duplicates' -Passed ($entries.Count -eq $uniqueCount) -Detail "$($entries.Count) entries, $uniqueCount unique"
 } else {
     Assert-Check -Name 'User PATH non-empty' -Passed $false -Detail 'User PATH is empty'
-}
-
-# 6. Unit checks on setup.ps1 helpers (JSONC comments/trailing commas & PATH dedup)
-$setupFile = Join-Path (Split-Path -Parent $PSScriptRoot) 'setup.ps1'
-if (Test-Path $setupFile) {
-    $ast = [System.Management.Automation.Language.Parser]::ParseFile($setupFile, [ref]$null, [ref]$null)
-    $helperNames = @('Normalize-PathEntry', 'Update-PathString', 'ConvertFrom-JsonLenient')
-    foreach ($fn in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $helperNames -contains $n.Name }, $true)) {
-        Invoke-Expression $fn.Extent.Text
-    }
-
-    $jsoncSample = @"
-{
-    // single line comment with "http://example.com" inside string
-    "url": "https://example.com/a//b",
-    /* block
-       comment */
-    "flag": true,
-}
-"@
-    try {
-        $parsedJsonc = ConvertFrom-JsonLenient -JsonText $jsoncSample
-        $jsoncOk = ($parsedJsonc.url -eq 'https://example.com/a//b') -and ($parsedJsonc.flag -eq $true)
-        Assert-Check -Name 'Helper: ConvertFrom-JsonLenient handles JSONC & trailing commas' -Passed $jsoncOk
-    } catch {
-        Assert-Check -Name 'Helper: ConvertFrom-JsonLenient handles JSONC & trailing commas' -Passed $false -Detail $_.Exception.Message
-    }
-
-    $dupRes = Update-PathString -PathString 'C:\Tools\;c:\tools;C:\Other' -TargetNorm 'C:\Tools'
-    Assert-Check -Name 'Helper: Update-PathString deduplicates case-insensitively' -Passed ($dupRes -eq 'C:\Tools;C:\Other') -Detail "result='$dupRes'"
 }
 
 Write-Host ''

@@ -1,7 +1,8 @@
 param(
     [string]$Owner = 'r2415',
     [string]$RepoName = 'setting',
-    [switch]$Private
+    [switch]$Private,
+    [string]$Tag = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -10,9 +11,15 @@ $ErrorActionPreference = 'Stop'
 $repoDir = $PSScriptRoot
 if (-not $repoDir) { $repoDir = (Get-Location).Path }
 
-$scoopShims = Join-Path $env:USERPROFILE 'scoop\shims'
-if ((Test-Path -LiteralPath $scoopShims) -and ($env:Path -notlike "*$scoopShims*")) {
-    $env:Path = "$scoopShims;$env:Path"
+$extraBins = @(
+    (Join-Path $env:USERPROFILE 'scoop\shims'),
+    (Join-Path $env:LOCALAPPDATA 'labkit\tools\gh\bin'),
+    (Join-Path $env:LOCALAPPDATA 'labkit\tools\git\cmd')
+)
+foreach ($d in $extraBins) {
+    if ((Test-Path -LiteralPath $d) -and ($env:Path -notlike "*$d*")) {
+        $env:Path = "$d;$env:Path"
+    }
 }
 
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
@@ -81,10 +88,16 @@ try {
         & gh repo create $fullRepo $visibilityFlag --source=. --remote=origin --push
     }
 
+    if ($Tag) {
+        Write-Host "Tagging and pushing release tag $Tag ..." -ForegroundColor Cyan
+        & git tag $Tag
+        & git push origin $Tag
+    }
+
     Write-Host ''
     Write-Host '=== Publish Complete! ===' -ForegroundColor Green
     Write-Host 'After rebooting your laptop, open PowerShell and run:' -ForegroundColor Cyan
-    Write-Host "  irm https://raw.githubusercontent.com/$fullRepo/main/setup.ps1 | iex" -ForegroundColor Yellow
+    Write-Host "  irm https://raw.githubusercontent.com/$fullRepo/main/bootstrap.ps1 | iex" -ForegroundColor Yellow
     if ($Private.IsPresent) {
         Write-Host 'Note: Raw GitHub URLs without a token only work for public repositories.' -ForegroundColor Yellow
     }
