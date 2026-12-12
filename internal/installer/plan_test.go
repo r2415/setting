@@ -362,3 +362,107 @@ func TestPlanAgySuperpowersFallback(t *testing.T) {
 		t.Fatalf("unexpected fallback calls: %v", fr.calls)
 	}
 }
+
+func TestPlanAgySuperpowersNeedsPath(t *testing.T) {
+	m := loadFixtureManifest(t)
+	sel := m.Resolve(config.Selection{})
+	actions, err := BuildPlan(m, sel, Target{GOOS: "windows", Vars: fixedVars("windows")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range actions {
+		if a.ID == "agy:superpowers" {
+			if len(a.Needs) != 1 || a.Needs[0] != "path" {
+				t.Fatalf("agy:superpowers Needs = %v, want [path]", a.Needs)
+			}
+			return
+		}
+	}
+	t.Fatal("agy:superpowers missing")
+}
+
+type envCaptureRunner struct {
+	lastEnv []string
+}
+
+func (e *envCaptureRunner) Run(_ context.Context, _ string, _ []string, opts RunOpts) (string, error) {
+	e.lastEnv = append([]string(nil), opts.Env...)
+	return "", nil
+}
+
+func TestPythonPkgsUsesRuntimeEnv(t *testing.T) {
+	m := loadFixtureManifest(t)
+	sel := m.Resolve(m.Defaults([]string{"ai"}))
+	actions, err := BuildPlan(m, sel, Target{GOOS: "windows", Vars: fixedVars("windows"), CacheDir: "D:/cache"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Mutate PATH AFTER BuildPlan to simulate path.Do updating process PATH at runtime
+	t.Setenv("LABKIT_RUNTIME_TEST", "updated-at-runtime")
+	er := &envCaptureRunner{}
+	for _, a := range actions {
+		if a.ID == "python:pkgs:default" {
+			if err := a.Do(context.Background(), &Env{Runner: er, GOOS: "windows"}); err != nil {
+				t.Fatal(err)
+			}
+			joined := strings.Join(er.lastEnv, "\n")
+			if !strings.Contains(joined, "LABKIT_RUNTIME_TEST=updated-at-runtime") {
+				t.Fatalf("python:pkgs Do captured stale env before path.Do:\n%s", joined)
+			}
+			return
+		}
+	}
+	t.Fatal("python:pkgs:default missing")
+}
+
+func TestPlanDotfileCopyIdempotentPreservesBak(t *testing.T) {
+	m := loadFixtureManifest(t)
+	tmp := t.TempDir()
+	srcDir := filepath.Join(tmp, "src")
+	if err := os.MkdirAll(srcDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	content := []byte("[]\n")
+	if err := os.WriteFile(filepath.Join(srcDir, "keybindings.json"), content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m.Dotfiles.Source = filepath.ToSlash(srcDir)
+	m.Dotfiles.Items = append(m.Dotfiles.Items, config.Dotfile{
+		ID:       "kb",
+		Src:      "keybindings.json",
+		Dest:     "{VSCODE_USER}/keybindings.json",
+		Strategy: "copy",
+		Always:   true,
+	})
+
+	vars := fixedVars("windows")
+	vars["VSCODE_USER"] = filepath.ToSlash(filepath.Join(tmp, "vscode"))
+	dest := filepath.Join(tmp, "vscode", "keybindings.json")
+	bak := dest + ".bak"
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dest, content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bak, []byte("original-user-bak"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	sel := m.Resolve(config.Selection{})
+	actions, err := BuildPlan(m, sel, Target{GOOS: "windows", Vars: vars})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range actions {
+		if a.ID == "dotfile:kb" {
+			if err := a.Do(context.Background(), &Env{GOOS: "windows"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	gotBak, err := os.ReadFile(bak)
+	if err != nil || string(gotBak) != "original-user-bak" {
+		t.Fatalf("expected .bak preserved on idempotent re-run, got %q err=%v", gotBak, err)
+	}
+}

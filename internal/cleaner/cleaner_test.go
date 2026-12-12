@@ -39,6 +39,37 @@ func TestCleanPlanNoState(t *testing.T) {
 	}
 }
 
+func TestCleanPlanOrdersCredsBeforeDirsAndPath(t *testing.T) {
+	target := installer.Target{
+		GOOS: "windows",
+		Vars: config.Vars{
+			"HOME":         "C:/Users/u",
+			"INSTALL_ROOT": "C:/Users/u/AppData/Local/labkit",
+		},
+	}
+	actions := BuildCleanPlan(state.State{}, target)
+	byID := make(map[string]installer.Action, len(actions))
+	for _, a := range actions {
+		byID[a.ID] = a
+	}
+	for _, id := range []string{"clean:dirs", "clean:path"} {
+		a := byID[id]
+		hasGit := false
+		hasGH := false
+		for _, dep := range a.Needs {
+			if dep == "clean:git-cred" {
+				hasGit = true
+			}
+			if dep == "clean:gh-logout" {
+				hasGH = true
+			}
+		}
+		if !hasGit || !hasGH {
+			t.Errorf("%s Needs = %v; must wait on clean:git-cred and clean:gh-logout", id, a.Needs)
+		}
+	}
+}
+
 func TestCleanPlanNeverTouchesCache(t *testing.T) {
 	root := t.TempDir()
 	cacheDir := filepath.Join(root, "cache")

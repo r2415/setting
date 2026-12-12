@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -104,6 +105,13 @@ func extractTarGz(archive, absDest string) error {
 	}
 	defer gr.Close()
 
+	type pendingLink struct {
+		typeflag byte
+		target   string
+		linkname string
+	}
+	var links []pendingLink
+
 	tr := tar.NewReader(gr)
 	for {
 		hdr, err := tr.Next()
@@ -143,10 +151,40 @@ func extractTarGz(archive, absDest string) error {
 			if closeErr != nil {
 				return closeErr
 			}
-		case tar.TypeSymlink, tar.TypeLink:
-			// Reject links escaping destination; skip intra-archive links safely.
-			if _, err := safeJoin(absDest, hdr.Linkname); err != nil && filepath.IsAbs(hdr.Linkname) {
+		case tar.TypeSymlink:
+			linkRel := filepath.FromSlash(hdr.Linkname)
+			if strings.HasPrefix(hdr.Linkname, "/") || strings.HasPrefix(hdr.Linkname, `\`) || filepath.IsAbs(linkRel) {
+				return fmt.Errorf("symlink escapes destination: %q -> %q", hdr.Name, hdr.Linkname)
+			}
+			resolved := filepath.Clean(filepath.Join(filepath.Dir(target), linkRel))
+			rel, err := filepath.Rel(absDest, resolved)
+			if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return fmt.Errorf("symlink escapes destination: %q -> %q", hdr.Name, hdr.Linkname)
+			}
+			links = append(links, pendingLink{typeflag: hdr.Typeflag, target: target, linkname: linkRel})
+		case tar.TypeLink:
+			linkTarget, err := safeJoin(absDest, hdr.Linkname)
+			if err != nil {
 				return err
+			}
+			links = append(links, pendingLink{typeflag: hdr.Typeflag, target: target, linkname: linkTarget})
+		}
+	}
+
+	if runtime.GOOS != "windows" {
+		for _, l := range links {
+			if err := os.MkdirAll(filepath.Dir(l.target), 0o755); err != nil {
+				return err
+			}
+			_ = os.Remove(l.target)
+			if l.typeflag == tar.TypeSymlink {
+				if err := os.Symlink(l.linkname, l.target); err != nil {
+					return err
+				}
+			} else {
+				if err := os.Link(l.linkname, l.target); err != nil {
+					return err
+				}
 			}
 		}
 	}

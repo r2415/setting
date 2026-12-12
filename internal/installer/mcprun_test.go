@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -60,5 +62,47 @@ func TestMCPRunNotLoggedIn(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "gh is not logged in; run: gh auth login") {
 			t.Fatalf("expected login error, got: %v", err)
 		}
+	}
+}
+
+func TestMCPRunReplacesExistingTokenEnv(t *testing.T) {
+	t.Setenv("GITHUB_PERSONAL_ACCESS_TOKEN", "stale-token")
+	sr := &mcpStubRunner{tokenOut: "fresh-token\n"}
+	var in, out, errBuf bytes.Buffer
+	if err := RunGitHubMCP(context.Background(), sr, "srv", &in, &out, &errBuf); err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, kv := range sr.gotOpts.Env {
+		if strings.HasPrefix(kv, "GITHUB_PERSONAL_ACCESS_TOKEN=") {
+			count++
+			if kv != "GITHUB_PERSONAL_ACCESS_TOKEN=fresh-token" {
+				t.Fatalf("unexpected token entry: %q", kv)
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatalf("expected 1 GITHUB_PERSONAL_ACCESS_TOKEN env entry, got %d", count)
+	}
+}
+
+func TestMCPRunFallsBackToSiblingGH(t *testing.T) {
+	root := t.TempDir()
+	binDir := filepath.Join(root, "bin")
+	ghBin := filepath.Join(root, "tools", "gh", "bin", "gh.exe")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(ghBin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ghBin, []byte("stub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got := resolveGHCommand("windows", filepath.Join(binDir, "labkit.exe"), func(string) (string, error) {
+		return "", errors.New("not on PATH")
+	})
+	if got != ghBin {
+		t.Fatalf("resolveGHCommand = %q, want %q", got, ghBin)
 	}
 }

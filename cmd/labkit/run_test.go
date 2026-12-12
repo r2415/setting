@@ -11,6 +11,7 @@ import (
 	"github.com/r2415/setting"
 	"github.com/r2415/setting/internal/config"
 	"github.com/r2415/setting/internal/installer"
+	"github.com/r2415/setting/internal/state"
 	"github.com/r2415/setting/internal/tui"
 )
 
@@ -168,4 +169,121 @@ type noopRunner struct{}
 
 func (noopRunner) Run(context.Context, string, []string, installer.RunOpts) (string, error) {
 	return "", nil
+}
+
+func TestRerunPreservesPlacedFilesAndMCP(t *testing.T) {
+	tmp := t.TempDir()
+	home := filepath.Join(tmp, "home")
+	localApp := filepath.Join(tmp, "local")
+	appData := filepath.Join(tmp, "roaming")
+	labkitRoot := filepath.Join(localApp, "labkit")
+	if err := os.MkdirAll(labkitRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	prev := state.State{
+		PlacedFiles: []string{filepath.Join(home, "work", ".env"), filepath.Join(home, ".ssh", "id_ed25519")},
+		MCPIDs:      []string{"microsoft-learn"},
+		PathEntries: []string{filepath.Join(home, "work", ".venv", "Scripts")},
+	}
+	if err := prev.Save(state.Path(labkitRoot)); err != nil {
+		t.Fatal(err)
+	}
+
+	// Minimal manifest using only a system-detected tool so live execute succeeds with noopRunner
+	cfgPath := filepath.Join(tmp, "m.yaml")
+	cfgYAML := `version: 1
+settings:
+  install_root: "{LOCALAPPDATA}/labkit"
+  workspace: "{HOME}/work"
+  venv: "{WORKSPACE}/.venv"
+tools:
+  - id: git
+    version: "1"
+    detect: ["git"]
+    always: true
+    windows: {type: system}
+    linux: {type: system}
+mcp:
+  - id: context7
+    always: true
+    server: {url: "https://mcp.context7.com/mcp"}
+`
+	if err := os.WriteFile(cfgPath, []byte(cfgYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	deps := Deps{
+		GOOS:   "windows",
+		Stdout: &out,
+		Stderr: &out,
+		Getenv: func(k string) string {
+			switch k {
+			case "USERPROFILE", "HOME":
+				return home
+			case "LOCALAPPDATA":
+				return localApp
+			case "APPDATA":
+				return appData
+			}
+			return ""
+		},
+		Runner:        noopRunner{},
+		LookPath:      func(string) (string, error) { return `C:\Git\cmd\git.exe`, nil },
+		IsDir:         func(string) bool { return false },
+		SelectPresets: func(*config.Manifest) ([]string, error) { return nil, nil },
+		SelectItems:   func(*config.Manifest, []tui.Group) (config.Selection, error) { return config.Selection{}, nil },
+		PromptConfirm: func(string) (bool, error) { return false, nil },
+		RunProgress: func(_ []installer.Action, events <-chan installer.Event) error {
+			for range events {
+			}
+			return nil
+		},
+	}
+
+	code := run(context.Background(), []string{"--config", cfgPath}, deps)
+	if code != 0 {
+		t.Fatalf("exit = %d\n%s", code, out.String())
+	}
+	got, err := state.Load(state.Path(labkitRoot))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.PlacedFiles) != 2 {
+		t.Fatalf("PlacedFiles dropped on re-run: %v", got.PlacedFiles)
+	}
+	if len(got.MCPIDs) != 2 {
+		t.Fatalf("MCPIDs dropped on re-run: %v", got.MCPIDs)
+	}
+}
+
+func TestRunCancelledProgressExits130(t *testing.T) {
+	tmp := t.TempDir()
+	var out bytes.Buffer
+	deps := Deps{
+		GOOS:   "windows",
+		Stdout: &out,
+		Stderr: &out,
+		Getenv: func(k string) string {
+			if k == "USERPROFILE" || k == "HOME" || k == "LOCALAPPDATA" || k == "APPDATA" {
+				return tmp
+			}
+			return ""
+		},
+		Runner:        noopRunner{},
+		LookPath:      func(string) (string, error) { return `C:\Git\cmd\git.exe`, nil },
+		IsDir:         func(string) bool { return false },
+		SelectPresets: func(*config.Manifest) ([]string, error) { return nil, nil },
+		SelectItems:   func(*config.Manifest, []tui.Group) (config.Selection, error) { return config.Selection{}, nil },
+		RunProgress: func(_ []installer.Action, events <-chan installer.Event) error {
+			go func() {
+				for range events {
+				}
+			}()
+			return tui.ErrCancelled
+		},
+	}
+	if code := run(context.Background(), nil, deps); code != 130 {
+		t.Fatalf("exit code = %d, want 130", code)
+	}
 }

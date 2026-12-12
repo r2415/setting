@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/r2415/setting/internal/config"
 	"github.com/r2415/setting/internal/installer"
 )
@@ -115,5 +116,17 @@ func TestPipedSelectionFallback(t *testing.T) {
 	}
 	if len(sel.Python) != 1 || sel.Python[0] != "numpy" {
 		t.Fatalf("expected default preselection kept, got %+v", sel)
+	}
+}
+
+func TestProgressCtrlCInterrupts(t *testing.T) {
+	ch := make(chan installer.Event)
+	m := NewProgressModel([]installer.Action{{ID: "tool:gh"}}, ch)
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+	if cmd == nil {
+		t.Fatal("expected quit cmd on ctrl+c")
+	}
+	if !WasInterrupted(updated) {
+		t.Fatal("expected WasInterrupted(updated) == true after ctrl+c")
 	}
 }

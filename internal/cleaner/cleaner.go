@@ -26,6 +26,29 @@ func BuildCleanPlan(st state.State, t installer.Target) []installer.Action {
 	installRootOS := osPath(t.Vars["INSTALL_ROOT"], t.GOOS)
 	homeOS := osPath(t.Vars["HOME"], t.GOOS)
 
+	// Clear credentials before removing tools/PATH so git and gh are still available.
+	actions = append(actions, installer.Action{
+		ID:   "clean:git-cred",
+		Desc: []string{installer.FormatCommand(t.GOOS, "git", "credential-cache", "exit")},
+		Do: func(ctx context.Context, env *installer.Env) error {
+			if env != nil && env.Runner != nil {
+				_, _ = env.Runner.Run(ctx, "git", []string{"credential-cache", "exit"}, installer.RunOpts{})
+			}
+			return nil
+		},
+	})
+
+	actions = append(actions, installer.Action{
+		ID:   "clean:gh-logout",
+		Desc: []string{installer.FormatCommand(t.GOOS, "gh", "auth", "logout", "--hostname", "github.com")},
+		Do: func(ctx context.Context, env *installer.Env) error {
+			if env != nil && env.Runner != nil {
+				_, _ = env.Runner.Run(ctx, "gh", []string{"auth", "logout", "--hostname", "github.com"}, installer.RunOpts{})
+			}
+			return nil
+		},
+	})
+
 	if len(st.PlacedFiles) > 0 {
 		files := append([]string(nil), st.PlacedFiles...)
 		var desc []string
@@ -47,10 +70,12 @@ func BuildCleanPlan(st state.State, t installer.Target) []installer.Action {
 		})
 	}
 
+	credDeps := []string{"clean:git-cred", "clean:gh-logout"}
 	toolsDir := osPath(t.Vars["INSTALL_ROOT"]+"/tools", t.GOOS)
 	tmpDir := osPath(t.Vars["INSTALL_ROOT"]+"/tmp", t.GOOS)
 	actions = append(actions, installer.Action{
-		ID: "clean:dirs",
+		ID:    "clean:dirs",
+		Needs: credDeps,
 		Desc: []string{
 			"remove dir " + toolsDir,
 			"remove dir " + tmpDir,
@@ -69,8 +94,9 @@ func BuildCleanPlan(st state.State, t installer.Target) []installer.Action {
 		pathDesc = append(pathDesc, "remove user PATH entry "+p)
 	}
 	actions = append(actions, installer.Action{
-		ID:   "clean:path",
-		Desc: pathDesc,
+		ID:    "clean:path",
+		Needs: append([]string(nil), credDeps...),
+		Desc:  pathDesc,
 		Do: func(context.Context, *installer.Env) error {
 			return installer.RemoveUserPath(installRootOS, extraPaths)
 		},
@@ -98,28 +124,6 @@ func BuildCleanPlan(st state.State, t installer.Target) []installer.Action {
 			},
 		})
 	}
-
-	actions = append(actions, installer.Action{
-		ID:   "clean:git-cred",
-		Desc: []string{installer.FormatCommand(t.GOOS, "git", "credential-cache", "exit")},
-		Do: func(ctx context.Context, env *installer.Env) error {
-			if env != nil && env.Runner != nil {
-				_, _ = env.Runner.Run(ctx, "git", []string{"credential-cache", "exit"}, installer.RunOpts{})
-			}
-			return nil
-		},
-	})
-
-	actions = append(actions, installer.Action{
-		ID:   "clean:gh-logout",
-		Desc: []string{installer.FormatCommand(t.GOOS, "gh", "auth", "logout", "--hostname", "github.com")},
-		Do: func(ctx context.Context, env *installer.Env) error {
-			if env != nil && env.Runner != nil {
-				_, _ = env.Runner.Run(ctx, "gh", []string{"auth", "logout", "--hostname", "github.com"}, installer.RunOpts{})
-			}
-			return nil
-		},
-	})
 
 	return actions
 }

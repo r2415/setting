@@ -31,7 +31,11 @@ if [ -n "${LABKIT_ARGS:-}" ]; then
 fi
 
 set +e
-LABKIT_BOOTSTRAP=1 "$BIN" "${EXTRA_ARGS[@]}" "$@"
+if [ ! -t 0 ] && [ -r /dev/tty ]; then
+  LABKIT_BOOTSTRAP=1 "$BIN" "${EXTRA_ARGS[@]}" "$@" < /dev/tty
+else
+  LABKIT_BOOTSTRAP=1 "$BIN" "${EXTRA_ARGS[@]}" "$@"
+fi
 RC=$?
 set -e
 

@@ -1,6 +1,7 @@
 package installer
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -157,6 +158,9 @@ func buildExtraActions(m *config.Manifest, sel config.Selection, t Target, vars 
 					}
 					return os.WriteFile(destOS, merged, 0o644)
 				case "copy":
+					if existing, err := os.ReadFile(destOS); err == nil && bytes.Equal(existing, srcBytes) {
+						return nil
+					}
 					if err := backupIfExists(destOS); err != nil {
 						return err
 					}
@@ -293,7 +297,7 @@ func buildExtraActions(m *config.Manifest, sel config.Selection, t Target, vars 
 		pluginDirOS := osPath(vars["HOME"]+"/.gemini/config/plugins/superpowers", t.GOOS)
 		actions = append(actions, Action{
 			ID:    "agy:superpowers",
-			Needs: []string{"tool:agy"},
+			Needs: []string{"path"},
 			Desc: []string{
 				"agy plugin install superpowers",
 				"fallback: " + FormatCommand(t.GOOS, "git", "clone", "https://github.com/obra/superpowers.git", pluginDirOS),

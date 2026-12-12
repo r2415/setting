@@ -221,3 +221,47 @@ func TestInstallToolIdempotent(t *testing.T) {
 		t.Fatalf(".labkit-version = %q, err=%v", verBytes, err)
 	}
 }
+
+func makeTarGzWithSymlink(t *testing.T, linkName, linkTarget string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gw)
+	body := []byte("cli-js")
+	if err := tw.WriteHeader(&tar.Header{Name: "pkg/lib/cli.js", Mode: 0o755, Size: int64(len(body))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(body); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.WriteHeader(&tar.Header{Name: linkName, Typeflag: tar.TypeSymlink, Linkname: linkTarget, Mode: 0o777}); err != nil {
+		t.Fatal(err)
+	}
+	_ = tw.Close()
+	_ = gw.Close()
+	return buf.Bytes()
+}
+
+func TestExtractTarGzSymlinkEscapeRejected(t *testing.T) {
+	payload := makeTarGzWithSymlink(t, "pkg/bin/evil", "../../../outside")
+	archive := filepath.Join(t.TempDir(), "evil-sym.tar.gz")
+	if err := os.WriteFile(archive, payload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(t.TempDir(), "out")
+	if err := Extract(archive, "tar.gz", dest); err == nil {
+		t.Fatal("expected symlink escape error")
+	}
+}
+
+func TestExtractTarGzRelativeSymlinkAccepted(t *testing.T) {
+	payload := makeTarGzWithSymlink(t, "pkg/bin/npm", "../lib/cli.js")
+	archive := filepath.Join(t.TempDir(), "good-sym.tar.gz")
+	if err := os.WriteFile(archive, payload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(t.TempDir(), "out")
+	if err := Extract(archive, "tar.gz", dest); err != nil {
+		t.Fatalf("Extract valid relative symlink failed: %v", err)
+	}
+}
