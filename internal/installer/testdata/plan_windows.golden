@@ -28,3 +28,29 @@ python:pkgs:0
   uv pip install --python C:\Users\u\work\.venv --index-url https://download.pytorch.org/whl/cpu torch
 vscode:extensions
   code --install-extension ms-python.python --install-extension ms-toolsai.jupyter --force
+dotfile:vscode-settings
+  merge json vscode/settings.json -> C:\Users\u\AppData\Roaming\Code\User\settings.json
+dotfile:gitconfig
+  write C:\Users\u\AppData\Local\labkit\gitconfig
+  git config --global include.path C:\Users\u\AppData\Local\labkit\gitconfig
+mcp:config
+  merge into C:\Users\u\.gemini\config\mcp_config.json:
+  {
+    "mcpServers": {
+      "context7": {
+        "url": "https://mcp.context7.com/mcp"
+      },
+      "github": {
+        "args": [
+          "mcp-run",
+          "github",
+          "--server",
+          "C:\\Users\\u\\AppData\\Local\\labkit\\tools\\uv\\github-mcp-server.exe"
+        ],
+        "command": "C:\\Users\\u\\AppData\\Local\\labkit\\bin\\labkit.exe"
+      }
+    }
+  }
+agy:superpowers
+  agy plugin install superpowers
+  fallback: git clone https://github.com/obra/superpowers.git C:\Users\u\.gemini\config\plugins\superpowers

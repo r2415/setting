@@ -83,3 +83,46 @@ func SetUserPath(dirs []string) error {
 	}
 	return os.Setenv("PATH", curProc)
 }
+
+// RemoveUserPath strips entries under root and any explicit extra paths from HKCU\Environment Path
+// and the current process PATH.
+func RemoveUserPath(root string, extra []string) error {
+	key, _, err := registry.CreateKey(registry.CURRENT_USER, `Environment`, registry.QUERY_VALUE|registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	defer key.Close()
+
+	val, valType, err := key.GetStringValue("Path")
+	if err != nil && !errors.Is(err, registry.ErrNotExist) {
+		return err
+	}
+
+	clean := func(p string) string {
+		out := RemovePathUnder(p, root, ";")
+		for _, ex := range extra {
+			if ex != "" {
+				out = RemovePathUnder(out, ex, ";")
+			}
+		}
+		return out
+	}
+
+	if err == nil {
+		next := clean(val)
+		if next != val {
+			if valType == registry.SZ {
+				if err := key.SetStringValue("Path", next); err != nil {
+					return err
+				}
+			} else {
+				if err := key.SetExpandStringValue("Path", next); err != nil {
+					return err
+				}
+			}
+			broadcastEnvChange()
+		}
+	}
+
+	return os.Setenv("PATH", clean(os.Getenv("PATH")))
+}

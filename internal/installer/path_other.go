@@ -14,3 +14,14 @@ func SetUserPath(dirs []string) error {
 	}
 	return os.Setenv("PATH", curProc)
 }
+
+// RemoveUserPath strips entries under root and any explicit extra paths from the process PATH.
+func RemoveUserPath(root string, extra []string) error {
+	out := RemovePathUnder(os.Getenv("PATH"), root, ":")
+	for _, ex := range extra {
+		if ex != "" {
+			out = RemovePathUnder(out, ex, ":")
+		}
+	}
+	return os.Setenv("PATH", out)
+}

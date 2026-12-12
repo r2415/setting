@@ -240,7 +240,8 @@ func BuildPlan(m *config.Manifest, sel config.Selection, t Target) ([]Action, er
 	})
 
 	// git:config action
-	if m.Settings.Git.Name != "" || m.Settings.Git.Email != "" {
+	hasGitConfig := m.Settings.Git.Name != "" || m.Settings.Git.Email != ""
+	if hasGitConfig {
 		g := m.Settings.Git
 		branch := g.DefaultBranch
 		if branch == "" {
@@ -361,6 +362,12 @@ func BuildPlan(m *config.Manifest, sel config.Selection, t Target) ([]Action, er
 			},
 		})
 	}
+
+	extra, err := buildExtraActions(m, sel, t, vars, hasGitConfig)
+	if err != nil {
+		return nil, err
+	}
+	actions = append(actions, extra...)
 
 	return actions, nil
 }

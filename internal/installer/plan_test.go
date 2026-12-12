@@ -226,3 +226,139 @@ func TestVenvSkipIfExists(t *testing.T) {
 		t.Fatalf("expected uv venv skipped when pyvenv.cfg exists, got calls: %v", fr.calls)
 	}
 }
+
+func TestPlanDotfileGitInclude(t *testing.T) {
+	m := loadFixtureManifest(t)
+	tmp := t.TempDir()
+	srcDir := filepath.Join(tmp, "src")
+	if err := os.MkdirAll(srcDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(srcDir, "gitconfig"), []byte("[alias]\n\tst = status\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m.Dotfiles.Source = filepath.ToSlash(srcDir)
+
+	vars := fixedVars("windows")
+	vars["INSTALL_ROOT"] = filepath.ToSlash(filepath.Join(tmp, "labkit"))
+	sel := m.Resolve(config.Selection{})
+	actions, err := BuildPlan(m, sel, Target{GOOS: "windows", Vars: vars})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fr := &fakeRunner{}
+	found := false
+	for _, a := range actions {
+		if a.ID == "dotfile:gitconfig" {
+			found = true
+			if err := a.Do(context.Background(), &Env{Runner: fr, GOOS: "windows"}); err != nil {
+				t.Fatalf("dotfile:gitconfig Do failed: %v", err)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("dotfile:gitconfig action not found")
+	}
+	if len(fr.calls) != 1 || !strings.Contains(fr.calls[0], "git config --global include.path") {
+		t.Fatalf("unexpected git include calls: %v", fr.calls)
+	}
+	if _, err := os.Stat(filepath.Join(tmp, "labkit", "gitconfig")); err != nil {
+		t.Fatalf("expected written gitconfig: %v", err)
+	}
+}
+
+func TestPlanMCPDescJSON(t *testing.T) {
+	m := loadFixtureManifest(t)
+	sel := m.Resolve(config.Selection{})
+	vars := fixedVars("windows")
+	actions, err := BuildPlan(m, sel, Target{GOOS: "windows", Vars: vars})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range actions {
+		if a.ID == "mcp:config" {
+			joined := strings.Join(a.Desc, "\n")
+			if !strings.Contains(joined, `"url": "https://mcp.context7.com/mcp"`) {
+				t.Errorf("mcp:config Desc missing context7 url:\n%s", joined)
+			}
+			if !strings.Contains(joined, `"mcp-run"`) {
+				t.Errorf("mcp:config Desc missing mcp-run args:\n%s", joined)
+			}
+			return
+		}
+	}
+	t.Fatal("mcp:config action missing")
+}
+
+func TestPlanRepoSkipExisting(t *testing.T) {
+	m := loadFixtureManifest(t)
+	tmp := t.TempDir()
+	vars := fixedVars("windows")
+	vars["WORKSPACE"] = filepath.ToSlash(filepath.Join(tmp, "work"))
+	repoDest := filepath.Join(tmp, "work", "starter")
+	if err := os.MkdirAll(repoDest, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	sel := m.Resolve(config.Selection{Repos: []string{"starter"}})
+	actions, err := BuildPlan(m, sel, Target{GOOS: "windows", Vars: vars})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fr := &fakeRunner{}
+	found := false
+	for _, a := range actions {
+		if a.ID == "repo:starter" {
+			found = true
+			if err := a.Do(context.Background(), &Env{Runner: fr, GOOS: "windows"}); err != nil {
+				t.Fatalf("repo:starter Do failed: %v", err)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("repo:starter action missing")
+	}
+	if len(fr.calls) != 0 {
+		t.Fatalf("expected clone skipped for existing dest, got: %v", fr.calls)
+	}
+}
+
+type failFirstRunner struct {
+	calls []string
+}
+
+func (f *failFirstRunner) Run(_ context.Context, name string, args []string, _ RunOpts) (string, error) {
+	f.calls = append(f.calls, name+" "+strings.Join(args, " "))
+	if name == "agy" {
+		return "", errors.New("not signed in")
+	}
+	return "", nil
+}
+
+func TestPlanAgySuperpowersFallback(t *testing.T) {
+	m := loadFixtureManifest(t)
+	tmp := t.TempDir()
+	vars := fixedVars("windows")
+	vars["HOME"] = filepath.ToSlash(tmp)
+	sel := m.Resolve(config.Selection{})
+	actions, err := BuildPlan(m, sel, Target{GOOS: "windows", Vars: vars})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fr := &failFirstRunner{}
+	found := false
+	for _, a := range actions {
+		if a.ID == "agy:superpowers" {
+			found = true
+			if err := a.Do(context.Background(), &Env{Runner: fr, GOOS: "windows"}); err != nil {
+				t.Fatalf("agy:superpowers Do failed: %v", err)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("agy:superpowers action missing")
+	}
+	if len(fr.calls) != 2 || !strings.HasPrefix(fr.calls[0], "agy plugin install superpowers") || !strings.HasPrefix(fr.calls[1], "git clone https://github.com/obra/superpowers.git") {
+		t.Fatalf("unexpected fallback calls: %v", fr.calls)
+	}
+}
