@@ -1,0 +1,30 @@
+tool:git
+  reuse git at C:\Users\u\AppData\Local\Programs\Git\cmd
+tool:uv
+  download https://example.com/uv-win.zip -> C:\Users\u\AppData\Local\labkit\tools\uv (sha256 bbbbbbbbbbbb...)
+tool:vscode
+  download https://example.com/vscode-win.zip -> C:\Users\u\AppData\Local\labkit\tools\vscode (UNVERIFIED)
+tool:agy
+  powershell -NoProfile -ExecutionPolicy Bypass -Command 'irm https://antigravity.google/cli/install.ps1 | iex'
+path
+  add to user PATH: C:\Users\u\AppData\Local\Programs\Git\cmd
+  add to user PATH: C:\Users\u\AppData\Local\labkit\tools\uv
+  add to user PATH: C:\Users\u\AppData\Local\labkit\tools\vscode\bin
+  add to user PATH: C:\Users\u\AppData\Local\agy\bin
+  add to user PATH: C:\Users\u\work\.venv\Scripts
+  write C:\Users\u\AppData\Local\labkit\env.ps1
+git:config
+  git config --global user.name r2415
+  git config --global user.email pjs9785@korea.ac.kr
+  git config --global init.defaultBranch main
+  git config --global core.autocrlf true
+  git config --global --replace-all credential.helper ''
+  git config --global --add credential.helper 'cache --timeout=14400'
+python:venv
+  uv venv --python 3.13 C:\Users\u\work\.venv
+python:pkgs:default
+  uv pip install --python C:\Users\u\work\.venv numpy
+python:pkgs:0
+  uv pip install --python C:\Users\u\work\.venv --index-url https://download.pytorch.org/whl/cpu torch
+vscode:extensions
+  code --install-extension ms-python.python --install-extension ms-toolsai.jupyter --force

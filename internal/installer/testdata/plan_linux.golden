@@ -1,0 +1,28 @@
+tool:git
+  reuse git at /usr/bin
+tool:uv
+  download https://example.com/uv-linux.tar.gz -> /home/u/.local/share/labkit/tools/uv (sha256 cccccccccccc...)
+tool:vscode
+  reuse vscode at /usr/bin
+tool:agy
+  reuse agy at /usr/bin
+path
+  add to user PATH: /usr/bin
+  add to user PATH: /home/u/.local/share/labkit/tools/uv
+  add to user PATH: /home/u/work/.venv/bin
+  write /home/u/.local/share/labkit/env.sh
+git:config
+  git config --global user.name r2415
+  git config --global user.email pjs9785@korea.ac.kr
+  git config --global init.defaultBranch main
+  git config --global core.autocrlf true
+  git config --global --replace-all credential.helper ''
+  git config --global --add credential.helper 'cache --timeout=14400'
+python:venv
+  uv venv --python 3.13 /home/u/work/.venv
+python:pkgs:default
+  uv pip install --python /home/u/work/.venv numpy
+python:pkgs:0
+  uv pip install --python /home/u/work/.venv --index-url https://download.pytorch.org/whl/cpu torch
+vscode:extensions
+  code --install-extension ms-python.python --install-extension ms-toolsai.jupyter --force

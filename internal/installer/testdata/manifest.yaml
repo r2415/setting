@@ -1,0 +1,105 @@
+version: 1
+settings:
+  install_root: "{LOCALAPPDATA}/labkit"
+  workspace: "{HOME}/work"
+  venv: "{WORKSPACE}/.venv"
+  python_version: "3.13"
+  git:
+    name: "r2415"
+    email: "pjs9785@korea.ac.kr"
+    default_branch: "main"
+    autocrlf: true
+
+presets:
+  - id: ai
+    name: "AI / Deep Learning"
+    select:
+      extensions: ["ms-toolsai.jupyter"]
+      python: ["numpy", "torch"]
+
+extensions:
+  - id: ms-python.python
+    always: true
+  - id: ms-toolsai.jupyter
+
+python:
+  - name: numpy
+  - name: torch
+    index_url: https://download.pytorch.org/whl/cpu
+
+tools:
+  - id: git
+    version: "2.47.1"
+    detect: ["git", "{LOCALAPPDATA}/Programs/Git/cmd"]
+    always: true
+    windows:
+      type: zip
+      url: https://example.com/mingit.zip
+      sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      bin: cmd
+    linux:
+      type: system
+  - id: uv
+    version: "0.5.0"
+    always: true
+    windows:
+      type: zip
+      url: https://example.com/uv-win.zip
+      sha256: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      bin: ""
+    linux:
+      type: tar.gz
+      url: https://example.com/uv-linux.tar.gz
+      sha256: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      bin: ""
+  - id: vscode
+    version: "latest"
+    detect: ["code", "{LOCALAPPDATA}/Programs/Microsoft VS Code/bin"]
+    always: true
+    windows:
+      type: zip
+      url: https://example.com/vscode-win.zip
+      sha256: "skip"
+      bin: bin
+    linux:
+      type: system
+  - id: agy
+    version: "latest"
+    detect: ["agy", "{LOCALAPPDATA}/agy/bin"]
+    always: true
+    windows:
+      type: script
+      url: https://antigravity.google/cli/install.ps1
+      bin: "{LOCALAPPDATA}/agy/bin"
+    linux:
+      type: system
+
+dotfiles:
+  source: ""
+  items:
+    - id: vscode-settings
+      src: vscode/settings.json
+      dest: "{VSCODE_USER}/settings.json"
+      strategy: merge-json
+      always: true
+    - id: gitconfig
+      src: gitconfig
+      dest: "{INSTALL_ROOT}/gitconfig"
+      strategy: git-include
+      always: true
+
+repos:
+  - id: starter
+    url: https://github.com/example/starter.git
+    dest: "{WORKSPACE}/starter"
+
+mcp:
+  - id: context7
+    always: true
+    server:
+      url: https://mcp.context7.com/mcp
+  - id: github
+    always: true
+    server:
+      command: "{LABKIT_EXE}"
+      args: ["mcp-run", "github", "--server", "{BIN:uv}/github-mcp-server{EXE}"]
