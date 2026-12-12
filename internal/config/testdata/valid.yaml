@@ -1,0 +1,111 @@
+version: 1
+settings:
+  install_root: "{LOCALAPPDATA}/labkit"
+  workspace: "{HOME}/work"
+  venv: "{WORKSPACE}/.venv"
+  python_version: "3.13"
+  git:
+    name: "r2415"
+    email: "pjs9785@korea.ac.kr"
+    default_branch: "main"
+    autocrlf: true
+
+presets:
+  - id: ai
+    name: "AI / Deep Learning"
+    select:
+      extensions: ["ms-toolsai.jupyter"]
+      python: ["numpy"]
+      tools: ["uv"]
+      dotfiles: ["vscode-settings"]
+      repos: ["starter"]
+      mcp: ["context7"]
+  - id: web
+    name: "Full-Stack Web"
+    select:
+      extensions: ["bradlc.vscode-tailwindcss"]
+      tools: ["ripgrep"]
+      mcp: ["playwright"]
+
+extensions:
+  - id: ms-python.python
+    always: true
+  - id: ms-toolsai.jupyter
+  - id: bradlc.vscode-tailwindcss
+
+python:
+  - name: numpy
+  - name: torch
+    index_url: https://download.pytorch.org/whl/cpu
+
+tools:
+  - id: git
+    version: "2.47.1"
+    detect: ["git"]
+    always: true
+    windows:
+      type: zip
+      url: https://example.com/mingit.zip
+      sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      bin: cmd
+    linux:
+      type: system
+  - id: uv
+    version: "0.5.0"
+    detect: ["uv"]
+    windows:
+      type: zip
+      url: https://example.com/uv-win.zip
+      sha256: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      bin: ""
+    linux:
+      type: tar.gz
+      url: https://example.com/uv-linux.tar.gz
+      sha256: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      bin: ""
+  - id: ripgrep
+    version: "14.1.0"
+    windows:
+      type: zip
+      url: https://example.com/rg-win.zip
+      sha256: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      bin: ""
+    linux:
+      type: tar.gz
+      url: https://example.com/rg-linux.tar.gz
+      sha256: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      bin: ""
+
+dotfiles:
+  source: ""
+  items:
+    - id: vscode-settings
+      src: vscode/settings.json
+      dest: "{VSCODE_USER}/settings.json"
+      strategy: merge-json
+      always: true
+
+repos:
+  - id: starter
+    url: https://github.com/example/starter.git
+    dest: "{WORKSPACE}/starter"
+
+mcp:
+  - id: context7
+    always: true
+    server:
+      url: https://mcp.context7.com/mcp
+  - id: playwright
+    windows:
+      command: cmd
+      args: ["/c", "{BIN:uv}", "@playwright/mcp@latest"]
+    linux:
+      command: npx
+      args: ["-y", "@playwright/mcp@latest"]
+
+secrets:
+  repo: r2415/secrets
+  files:
+    - src: ".env.age"
+      dest: "{WORKSPACE}/.env"
+      mode: "0600"
