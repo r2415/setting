@@ -84,3 +84,21 @@ func TestRenderEnvSh(t *testing.T) {
 		t.Errorf("unexpected UV_CACHE_DIR line: %s", s)
 	}
 }
+
+func TestUpdatePathWithExpandMatchesPercentVar(t *testing.T) {
+	expand := func(s string) string {
+		return strings.ReplaceAll(s, "%LOCALAPPDATA%", `C:\Users\교육생-PC10\AppData\Local`)
+	}
+	in := `%LOCALAPPDATA%\agy\bin;C:\Windows\system32`
+	got, changed := updatePathStringWithExpand(in, `C:\Users\교육생-PC10\AppData\Local\agy\bin`, true, ";", expand)
+	if changed || got != "" {
+		t.Fatalf("expected no duplicate when %%LOCALAPPDATA%% expands to target; got %q changed=%v", got, changed)
+	}
+
+	inAfter := `C:\Windows\system32;C:\Users\u\AppData\Local\Microsoft\WindowsApps;%LOCALAPPDATA%\agy\bin`
+	got2, changed2 := updatePathStringWithExpand(inAfter, `C:\Users\교육생-PC10\AppData\Local\agy\bin`, true, ";", expand)
+	want2 := `C:\Windows\system32;%LOCALAPPDATA%\agy\bin;C:\Users\u\AppData\Local\Microsoft\WindowsApps`
+	if !changed2 || got2 != want2 {
+		t.Fatalf("got %q changed=%v, want %q", got2, changed2, want2)
+	}
+}

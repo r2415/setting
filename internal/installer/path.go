@@ -36,6 +36,10 @@ func isWindowsApps(entry string) bool {
 // UpdatePathString inserts or prepends target into pathStr (deduplicating entries and placing
 // prepended Windows paths ahead of WindowsApps stubs). Returns ("", false) if unchanged.
 func UpdatePathString(pathStr, target string, prepend bool, sep string) (string, bool) {
+	return updatePathStringWithExpand(pathStr, target, prepend, sep, nil)
+}
+
+func updatePathStringWithExpand(pathStr, target string, prepend bool, sep string, expand func(string) string) (string, bool) {
 	if sep == "" {
 		sep = string(os.PathListSeparator)
 	}
@@ -44,13 +48,25 @@ func UpdatePathString(pathStr, target string, prepend bool, sep string) (string,
 		return "", false
 	}
 
+	normExpanded := func(s string) string {
+		if expand != nil {
+			if e := normalizePathEntry(expand(s), sep); e != "" {
+				return e
+			}
+		}
+		return s
+	}
+
+	targetExp := normExpanded(targetNorm)
+
 	var list []string
 	seen := make(map[string]bool)
 	keyOf := func(s string) string {
+		e := normExpanded(s)
 		if sep == ";" {
-			return strings.ToLower(s)
+			return strings.ToLower(e)
 		}
-		return s
+		return e
 	}
 
 	for _, raw := range strings.Split(pathStr, sep) {
@@ -68,7 +84,7 @@ func UpdatePathString(pathStr, target string, prepend bool, sep string) (string,
 	existingIdx := -1
 	winAppsIdx := -1
 	for i, item := range list {
-		if existingIdx < 0 && pathEqual(item, targetNorm, sep) {
+		if existingIdx < 0 && pathEqual(normExpanded(item), targetExp, sep) {
 			existingIdx = i
 		}
 		if winAppsIdx < 0 && sep == ";" && isWindowsApps(item) {

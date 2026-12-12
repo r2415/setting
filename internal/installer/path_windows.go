@@ -54,10 +54,18 @@ func SetUserPath(dirs []string) error {
 		valType = registry.EXPAND_SZ
 	}
 
+	expandWin := func(s string) string {
+		exp, err := registry.ExpandString(s)
+		if err != nil {
+			return s
+		}
+		return exp
+	}
+
 	curUser := val
 	changedAny := false
 	for i := len(dirs) - 1; i >= 0; i-- {
-		if next, ok := UpdatePathString(curUser, dirs[i], true, ";"); ok {
+		if next, ok := updatePathStringWithExpand(curUser, dirs[i], true, ";", expandWin); ok {
 			curUser = next
 			changedAny = true
 		}
