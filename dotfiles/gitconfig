@@ -1,0 +1,5 @@
+[pull]
+	rebase = false
+[alias]
+	st = status -sb
+	co = checkout
